@@ -1,0 +1,80 @@
+name: Update Fight System
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/platform-update.yml, platform/**]
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: fight-system-update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONPATH: src
+      UFC_PUBLIC_AUTOMATION: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require free public runner configuration
+        env:
+          IS_PRIVATE: ${{ github.event.repository.private }}
+        run: test "$IS_PRIVATE" = "false"
+      - name: Check official event window
+        id: gate
+        env:
+          FORCE_REFRESH: ${{ github.event_name != 'schedule' }}
+        run: python3 platform/gate.py
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - if: steps.gate.outputs.run == 'true'
+        name: Authenticate and decrypt runtime
+        run: node platform/bootstrap.mjs
+      - if: steps.gate.outputs.run == 'true'
+        name: Restore encrypted durable state
+        run: node telegram/automation/state.mjs restore
+      - if: steps.gate.outputs.run == 'true'
+        name: Install CPU model dependencies
+        run: |
+          pip install --disable-pip-version-check torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install --disable-pip-version-check -r requirements.txt
+      - if: steps.gate.outputs.run == 'true' && github.event_name != 'schedule'
+        name: Benchmark all ten policies
+        run: python telegram/automation/benchmark.py
+      - if: steps.gate.outputs.run == 'true'
+        name: Refresh official results and current forecasts
+        run: python telegram/automation/update.py
+      - if: steps.gate.outputs.run == 'true'
+        name: Persist encrypted state
+        run: node telegram/automation/state.mjs save
+      - if: steps.gate.outputs.run == 'true'
+        name: Publish verified forecasts and stats
+        run: node telegram/worker/publish-data.mjs
+      - if: always()
+        name: Record public run status
+        run: |
+          mkdir -p results/platform
+          python3 - <<'PY'
+          import os,json,datetime
+          from pathlib import Path
+          benchmark=Path('telegram/automation/benchmark.json')
+          info={'run_id':os.environ['GITHUB_RUN_ID'],'at':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+          if benchmark.exists():
+              info['model_seconds']=round(json.loads(benchmark.read_text())['seconds'],2)
+          Path('results/platform/latest.json').write_text(json.dumps(info,indent=2)+'\n')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add results/platform/latest.json
+          git diff --cached --quiet || git commit -m 'Record platform update runtime'
+          git push
