@@ -21,4 +21,14 @@ const decipher=createDecipheriv('aes-256-gcm',Buffer.from(credentials.runtime_ke
 decipher.setAuthTag(encrypted.subarray(-16));
 await writeFile('runtime.tar.gz',Buffer.concat([decipher.update(encrypted.subarray(12,-16)),decipher.final()]));
 execFileSync('tar',['-xzf','runtime.tar.gz'],{stdio:'inherit'});
+try {
+  const patch=await readFile('platform/patch.bin');
+  const decoder=createDecipheriv('aes-256-gcm',Buffer.from(credentials.runtime_key,'base64url'),patch.subarray(0,12));
+  decoder.setAuthTag(patch.subarray(-16));
+  await writeFile('patch.tar.gz',Buffer.concat([decoder.update(patch.subarray(12,-16)),decoder.final()]));
+  execFileSync('tar',['-xzf','patch.tar.gz'],{stdio:'inherit'});
+} catch(error) {
+  if(error.code!=='ENOENT') throw error;
+}
+
 await writeFile(process.env.GITHUB_ENV,'PUBLISH_TOKEN='+credentials.publish_token+'\nRUNTIME_KEY='+credentials.runtime_key+'\n',{flag:'a'});
