@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [.github/workflows/platform-update.yml, platform/**]
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -23,16 +23,23 @@ jobs:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - uses: actions/checkout@v4
       - name: Require free public runner configuration
         env:
           IS_PRIVATE: ${{ github.event.repository.private }}
         run: test "$IS_PRIVATE" = "false"
-      - name: Check official event window
+      - name: Check queue and official event window
         id: gate
         env:
           FORCE_REFRESH: ${{ github.event_name != 'schedule' }}
-        run: python3 platform/gate.py
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/platform/gate.py" -o /tmp/platform-gate.py
+          python3 /tmp/platform-gate.py
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@v4
+      - if: steps.gate.outputs.run == 'true'
+        name: Claim shared update
+        id: claim
+        run: node platform/control.mjs claim
       - if: steps.gate.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
@@ -60,7 +67,10 @@ jobs:
       - if: steps.gate.outputs.run == 'true'
         name: Publish verified forecasts and stats
         run: node telegram/worker/publish-data.mjs
-      - if: always()
+      - if: always() && steps.claim.outcome == 'success'
+        name: Finish shared update
+        run: node platform/control.mjs ${{ job.status == 'success' && 'done' || 'error' }}
+      - if: always() && steps.claim.outcome == 'success'
         name: Record public run status
         env:
           FINAL_STATUS: ${{ job.status }}

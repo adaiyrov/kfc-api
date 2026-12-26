@@ -1,5 +1,5 @@
 // Only this bootstrap, the schedule gate and encrypted runtime are public.
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,readdir} from 'node:fs/promises';
 import {createDecipheriv} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 
@@ -21,6 +21,7 @@ const decipher=createDecipheriv('aes-256-gcm',Buffer.from(credentials.runtime_ke
 decipher.setAuthTag(encrypted.subarray(-16));
 await writeFile('runtime.tar.gz',Buffer.concat([decipher.update(encrypted.subarray(12,-16)),decipher.final()]));
 execFileSync('tar',['-xzf','runtime.tar.gz'],{stdio:'inherit'});
+await writeFile('/tmp/base-raw.json',JSON.stringify(await readdir('data/live/raw')));
 try {
   const patch=await readFile('platform/patch.bin');
   const decoder=createDecipheriv('aes-256-gcm',Buffer.from(credentials.runtime_key,'base64url'),patch.subarray(0,12));

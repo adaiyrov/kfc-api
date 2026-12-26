@@ -3,6 +3,11 @@ name: Fetch historical prices
 on:
   push:
     branches: [main]
+    paths:
+      - fetch_prices.py
+      - test_fetch_prices.py
+      - requests.example.json
+      - .github/workflows/fetch-prices.yml
   workflow_dispatch:
     inputs:
       requests_json:
