@@ -31,13 +31,17 @@ jobs:
         env:
           IS_PRIVATE: ${{ github.event.repository.private }}
         run: test "$IS_PRIVATE" = "false"
+      - name: Load schedule gate from this revision
+        uses: actions/checkout@v4
+        with:
+          path: gate-source
+          sparse-checkout: platform/gate.mjs
+          sparse-checkout-cone-mode: false
       - name: Check queue and official event window
         id: gate
         env:
           FORCE_REFRESH: ${{ github.event_name != 'schedule' }}
-        run: |
-          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/platform/gate.mjs" -o /tmp/platform-gate.mjs
-          node /tmp/platform-gate.mjs
+        run: node gate-source/platform/gate.mjs
       - if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@v4
       - if: steps.gate.outputs.run == 'true'
