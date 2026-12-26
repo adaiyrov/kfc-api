@@ -16,6 +16,9 @@ jobs:
   update:
     if: github.event.repository.private == false
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
@@ -56,6 +59,9 @@ jobs:
         run: |
           pip install --disable-pip-version-check torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
           pip install --disable-pip-version-check -r requirements.txt 2>&1 | tee /tmp/install.log
+      - if: steps.gate.outputs.run == 'true' && github.event_name != 'schedule'
+        name: Replay previous card cutoff and settlement
+        run: python telegram/automation/simulate_card.py
       - if: steps.gate.outputs.run == 'true' && github.event_name != 'schedule'
         name: Benchmark all ten policies
         run: python telegram/automation/benchmark.py 2>&1 | tee /tmp/benchmark.log
