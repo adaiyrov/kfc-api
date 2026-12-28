@@ -77,7 +77,9 @@ jobs:
         run: node telegram/automation/state.mjs save
       - if: steps.gate.outputs.run == 'true'
         name: Publish verified forecasts and stats
-        run: node telegram/worker/publish-data.mjs
+        run: |
+          node telegram/worker/publish-data.mjs
+          test ! -f /tmp/ufc-refresh-incomplete
       - if: always() && steps.claim.outcome == 'success'
         name: Finish shared update
         run: node platform/control.mjs ${{ job.status == 'success' && 'done' || 'error' }}
@@ -93,12 +95,6 @@ jobs:
           info={'run_id':os.environ['GITHUB_RUN_ID'],'at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'status':os.environ['FINAL_STATUS']}
           if benchmark.exists():
               info['model_seconds']=round(json.loads(benchmark.read_text())['seconds'],2)
-          if info['status'] != 'success':
-              for name in ['install','benchmark','update']:
-                  path=Path('/tmp/'+name+'.log')
-                  if path.exists():
-                      lines=path.read_text(errors='replace').splitlines()
-                      info[name+'_tail']=lines[-8:]
           Path('/tmp/platform-summary.json').write_text(json.dumps(info,indent=2)+'\n')
           PY
           git config user.name 'github-actions[bot]'
